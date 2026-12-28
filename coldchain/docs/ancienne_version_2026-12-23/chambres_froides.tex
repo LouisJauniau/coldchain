@@ -1,0 +1,523 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\frenchsetup{SmallCapsFigTabCaptions=false}
+\usepackage{newtxtext,newtxmath}
+\renewcommand{\ttdefault}{lmtt}
+\usepackage{textcomp}
+\usepackage{microtype}
+\usepackage[left=2.3cm,right=2.3cm,top=2.2cm,bottom=2.2cm]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{graphicx,float}
+\usepackage{booktabs,tabularx,array}
+\usepackage{caption,titlesec,enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing,patterns}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{2pt}
+\captionsetup{font=small,labelsep=period,skip=5pt}
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\Alph{subsection}}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection.}{.5em}{}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection.}{.5em}{}
+\titlespacing*{\section}{0pt}{14pt}{4pt}
+\titlespacing*{\subsection}{0pt}{9pt}{3pt}
+\setlist{nosep,leftmargin=1.6em}
+\setlist[itemize]{label=\textbullet}
+\hypersetup{pdftitle={Surveiller des chambres froides en temps réel},pdfauthor={Louis Jauniau}}
+\definecolor{bleu}{HTML}{257DE0}
+\definecolor{orangec}{HTML}{F47230}
+\definecolor{vert}{HTML}{008A17}
+\definecolor{rougec}{HTML}{C62F30}
+\definecolor{gris}{HTML}{666666}
+\newcommand{\mot}[1]{\textbf{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\degc}{\,\textdegree C}
+\lstset{basicstyle=\ttfamily\footnotesize,columns=fullflexible,keepspaces=true,frame=leftline,framerule=1.2pt,rulecolor=\color{bleu!60},
+  xleftmargin=1.2em,aboveskip=6pt,belowskip=6pt,showstringspaces=false,upquote=true,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {ê}{{\^e}}1 {à}{{\`a}}1}
+\input{donnees.tex}
+
+\begin{document}
+\renewcommand{\tablename}{Tableau}
+
+\noindent{\small Louis Jauniau \hfill Traitement de données en flux, projet \emph{coldchain}}
+
+\begin{center}
+{\Large\bfseries Surveiller des chambres froides en temps réel}\\[6pt]
+Le projet expliqué depuis zéro : à quoi il sert, comment il marche, et ce qui se passe quand tout va mal
+\end{center}
+
+\section*{Introduction}
+
+Un entrepôt garde des vaccins, des produits laitiers et des surgelés dans des salles réfrigérées. Un soir, quelqu'un laisse la porte d'une salle ouverte, ou bien un groupe froid tombe en panne. La température monte, lentement, sans que personne ne regarde. Si elle reste trop haute trop longtemps, toute la marchandise part à la poubelle.
+
+Ce projet surveille cinq salles de ce genre, en continu. Vingt capteurs mesurent la température et l'humidité toutes les deux secondes. Un programme regroupe ces mesures, les compare aux limites de chaque salle, et prévient quand une salle s'échauffe. Le tout s'affiche sur un tableau de bord qui se met à jour toutes les cinq secondes. Les capteurs sont simulés, car nous n'avons pas d'entrepôt sous la main, mais tout le reste est réel : ce sont les mêmes logiciels que ceux employés dans l'industrie.
+
+Dit comme cela, le problème paraît simple. Il se complique dès que l'on se demande ce qui arrive si une mesure se perd, arrive deux fois ou arrive en retard, ou si l'ordinateur qui calcule s'arrête en plein travail. C'est là que se trouve l'essentiel du projet.
+
+Ce document ne suppose aucune connaissance préalable. La première partie montre le résultat à l'écran. La deuxième explique une par une les notions nécessaires. La troisième suit une mesure, du capteur jusqu'au graphique. La quatrième provoque des pannes et regarde ce qui se passe. Un glossaire se trouve à la fin. Toutes les captures d'écran et tous les chiffres des parties I, III et IV viennent d'une même exécution, le \jour{} au soir.
+
+\section{Ce que l'on voit à l'écran}
+
+Commençons par la fin. La figure~\ref{fig:normal} montre le haut du tableau de bord quand tout va bien : une ligne par salle, avec sa température, la plage autorisée et un statut.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.74\linewidth]{etat_normal.png}
+\caption{L'état des cinq salles en temps normal : deux congélateurs, les produits laitiers (\emph{Dairy}), les fruits et légumes (\emph{Fresh produce}) et les vaccins (\emph{Vaccines}). L'interface est en anglais. Les colonnes donnent le nom, le statut, la température de la dernière minute, la moyenne sur cinq minutes et la plage autorisée.}
+\label{fig:normal}
+\end{figure}
+
+À \doorStart, on simule une porte laissée ouverte dans la salle des produits laitiers, qui doit rester entre 1 et 6\degc. La figure~\ref{fig:porte} montre la suite. La courbe bleue est la température de la dernière minute : elle grimpe tout de suite. La courbe orange est la moyenne des cinq dernières minutes : elle suit, avec du retard.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{porte.pdf}
+\caption{La porte de la salle des produits laitiers reste ouverte quatre minutes. Le tableau de bord prévient deux fois : d'abord un avertissement, puis une alerte.}
+\label{fig:porte}
+\end{figure}
+
+La salle passe par deux états, et la différence entre les deux est importante (figure~\ref{fig:etats}) :
+\begin{itemize}
+\item \mot{WARNING} (avertissement) veut dire « ça chauffe ». La dernière minute est déjà hors limite, ou la tendance indique qu'elle va l'être bientôt. Il apparaît ici \doorWarnD{} après l'ouverture de la porte.
+\item \mot{ALERT} (alerte) veut dire « ça dure ». C'est la moyenne sur cinq minutes qui est hors limite. Elle apparaît au bout de \doorAlertD.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.74\linewidth]{etat_warning.png}\\[6pt]
+\includegraphics[width=0.74\linewidth]{etat_alert.png}
+\caption{Le même tableau pendant l'incident : la ligne \emph{Dairy} passe en WARNING, puis en ALERT.}
+\label{fig:etats}
+\end{figure}
+
+La figure~\ref{fig:vue} montre ce que voit la personne de garde au moment de l'alerte. Le tableau des salles est en haut, puis viennent quelques compteurs et un graphique par salle. La zone violette marque l'incident que nous avons provoqué. Elle est tracée sur toutes les salles pour servir de repère, mais seule la salle \emph{Dairy} s'échauffe.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{vue_alerte.png}
+\caption{Le haut du tableau de bord Grafana au moment de l'alerte. Dans les graphiques, les pointillés rouges sont les limites de la salle, le bleu la dernière minute et l'orange la moyenne sur cinq minutes.}
+\label{fig:vue}
+\end{figure}
+
+Pourquoi ne pas alerter dès que la limite est franchie ? Parce qu'ouvrir une porte trente secondes pour entrer une palette est normal. Ce qui abîme les produits, c'est de rester trop longtemps hors de la plage. Une moyenne sur cinq minutes ignore un pic bref et réagit à un problème qui s'installe.
+
+\section{Les notions de base}
+
+\subsection{Traiter un flux plutôt qu'un fichier}
+
+La façon la plus courante de traiter des données est le \mot{traitement par lots} (\emph{batch}) : on attend d'avoir toutes les données, par exemple les ventes de la journée, puis on lance un calcul qui a un début et une fin. Pour un entrepôt, cela reviendrait à découvrir le lendemain matin que les vaccins ont chauffé pendant la nuit.
+
+Le \mot{traitement en flux} (\emph{streaming}) part de l'idée inverse. Les données arrivent sans arrêt et n'ont pas de fin. Le calcul ne se termine donc jamais : il reste allumé et met à jour son résultat à chaque arrivée. Cela oblige à répondre à des questions qui ne se posent pas avec un fichier. À quel moment un résultat est-il définitif, si d'autres données peuvent encore arriver ? Combien de choses faut-il garder en mémoire ? Que faire si le programme s'arrête au milieu ?
+
+\subsection{Un message}
+
+Chaque mesure voyage sous la forme d'un \mot{message}, un petit texte qui suit le format JSON : des noms et des valeurs entre accolades, lisibles par un humain comme par une machine. En voici un vrai, que nous suivrons dans la partie III :
+
+\lstinputlisting{exemple.json}
+
+Deux champs méritent l'attention. \code{event\_ts} est l'heure à laquelle le capteur a fait la mesure, écrite en temps universel (en décembre, une heure de moins qu'à Paris). \code{event\_id} est un numéro unique, propre à cette mesure. Il servira à reconnaître un message reçu deux fois.
+
+\subsection{Kafka, le journal où tout est écrit}
+
+On pourrait relier directement les capteurs au programme qui calcule. Mais si ce programme s'arrête une minute, les mesures de cette minute sont perdues. On place donc entre les deux un intermédiaire, \mot{Kafka}, dont le seul métier est de recevoir des messages, de les écrire sur disque et de les donner à qui les demande.
+
+Kafka fonctionne comme un journal de bord : on écrit toujours à la suite, on n'efface rien au passage, et lire une page ne la fait pas disparaître. Un lecteur retient simplement le numéro de la dernière page lue. S'il s'absente, il reprend où il en était. S'il s'est trompé, il peut revenir en arrière et tout relire. Dans ce projet, les messages sont conservés sept jours.
+
+Quelques mots de vocabulaire (figure~\ref{fig:kafka}) :
+\begin{itemize}
+\item un \mot{topic} est un journal consacré à un sujet. Le nôtre s'appelle \code{sensor.readings} ;
+\item celui qui écrit est un \mot{producteur}, celui qui lit un \mot{consommateur} ;
+\item un topic est découpé en \mot{partitions}, ici trois, qui sont autant de cahiers remplis en parallèle. C'est ce qui permet de répartir le travail quand il y a beaucoup de messages ;
+\item l'\mot{offset} est le numéro de ligne d'un message dans sa partition ;
+\item la \mot{clé} décide de la partition. Nous utilisons l'identifiant du capteur : toutes les mesures d'un même capteur vont dans le même cahier, donc elles y restent dans l'ordre. Entre deux cahiers différents, en revanche, aucun ordre n'est garanti.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,>={Stealth[length=5pt]}]
+\tikzset{m/.style={draw=white,line width=1pt,minimum width=9.5mm,minimum height=6.5mm,inner sep=0,font=\footnotesize}}
+\node[align=center] (p) at (-3.1,-0.9) {20 capteurs\\\footnotesize(producteur)};
+\foreach \r/\y in {0/0,1/-0.9,2/-1.8}{
+  \node[anchor=east,font=\footnotesize,text=gris] at (0.55,\y) {partition \r};
+}
+\foreach \i/\c in {0/bleu!25,1/bleu!25,2/orangec!30,3/bleu!25,4/orangec!30,5/orangec!30}{\node[m,fill=\c] at (1.2+\i*0.95,0) {\i};}
+\foreach \i/\c in {0/vert!22,1/vert!22,2/vert!22,3/vert!22}{\node[m,fill=\c] at (1.2+\i*0.95,-0.9) {\i};}
+\foreach \i/\c in {0/gris!22,1/yellow!45,2/gris!22,3/yellow!45,4/gris!22}{\node[m,fill=\c] at (1.2+\i*0.95,-1.8) {\i};}
+\draw[->,gris] (p.east) -- (-1.05,-0.9);
+\node[align=center] (c) at (9.9,-0.9) {programme de calcul\\\footnotesize(consommateur)};
+\draw[->,gris] (7.2,-0.9) -- (c.west);
+\draw[<-,gris] (6.0,0.42) -- (6.0,0.85) node[above,font=\footnotesize,text=black] {dernier message écrit};
+\node[font=\footnotesize,text=gris] at (3.5,-2.55) {le nombre dans chaque case est l'offset ; une couleur = un capteur};
+\end{tikzpicture}
+\caption{Un topic Kafka à trois partitions. Une même couleur ne se trouve jamais dans deux partitions : l'ordre des mesures d'un capteur est préservé.}
+\label{fig:kafka}
+\end{figure}
+
+\subsection{Spark, le programme qui calcule en continu}
+
+\mot{Spark} est un logiciel de calcul sur de gros volumes de données. Sa partie consacrée aux flux, \emph{Structured Streaming}, a une idée simple : on écrit le calcul comme si toutes les données étaient dans un tableau, et Spark se charge de le refaire à mesure que le tableau s'allonge. Un calcul ainsi lancé et qui ne s'arrête pas s'appelle une \mot{requête}.
+
+Concrètement, Spark avance par petits pas, les \mot{micro-lots} (\emph{micro-batches}). Toutes les cinq secondes, il demande à Kafka ce qui est arrivé depuis la dernière fois, une cinquantaine de messages chez nous, met à jour ses moyennes, écrit le résultat, et recommence.
+
+Pour tenir une moyenne à jour, il faut se souvenir de ce que l'on a déjà vu. Cette mémoire s'appelle l'\mot{état} de la requête. Elle doit rester limitée : un programme qui tourne pendant des mois et retient tout finirait par saturer la machine. Les deux notions suivantes, les fenêtres et le watermark, servent justement à savoir ce que l'on peut oublier.
+
+\subsection{Les fenêtres de temps}
+
+La moyenne de toutes les mesures depuis le premier jour ne dirait rien de la situation présente. On calcule donc sur des tranches de temps, appelées \mot{fenêtres}. Le projet en utilise deux sortes (figure~\ref{fig:fenetres}) :
+\begin{itemize}
+\item la \mot{fenêtre fixe} découpe le temps en tranches qui se suivent sans se chevaucher : de 14\,h\,05 à 14\,h\,06, puis de 14\,h\,06 à 14\,h\,07. Chaque mesure tombe dans une seule fenêtre. C'est la courbe bleue, calculée pour chaque capteur ;
+\item la \mot{fenêtre glissante} est plus longue que le pas qui sépare deux fenêtres. Les nôtres durent cinq minutes et une nouvelle commence chaque minute. Elles se chevauchent, et chaque mesure compte dans cinq fenêtres. C'est la courbe orange, calculée pour chaque salle.
+\end{itemize}
+L'intérêt de la fenêtre glissante est de ne pas attendre : avec des fenêtres fixes de cinq minutes, on n'aurait une nouvelle moyenne complète que toutes les cinq minutes.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=1.2cm,y=0.5cm,font=\footnotesize]
+\foreach \i in {0,...,10}{\draw[gris!40] (\i,0.2) -- (\i,-9.3);\node[text=gris] at (\i,0.65) {\ifnum\i<10 14\,h\,0\i\else 14\,h\,10\fi};}
+\node[anchor=east,align=right] at (-0.25,-0.7) {fixes,\\1 min};
+\foreach \i in {0,...,9}{\ifnum\i=5\def\c{bleu!70}\else\def\c{bleu!18}\fi\fill[\c] (\i+0.03,-0.35) rectangle (\i+0.97,-1.05);}
+\node[anchor=east,align=right] at (-0.25,-5.6) {glissantes,\\5 min,\\une par minute};
+\foreach \i in {0,1,2,3,4,5}{
+  \pgfmathsetmacro\y{-2-\i*1.25}
+  \ifnum\i>0\def\c{orangec!65}\else\def\c{orangec!18}\fi
+  \fill[\c] (\i+0.03,\y) rectangle (\i+4.97,\y-0.7);}
+\draw[thick,densely dashed] (5.33,0.2) -- (5.33,-9.3);
+\node[circle,fill=black,inner sep=1.6pt] at (5.33,-0.7) {};
+\node[anchor=north] at (5.33,-9.35) {une mesure faite à 14\,h\,05\,min\,20\,s};
+\end{tikzpicture}
+\caption{La mesure de 14\,h\,05\,min\,20\,s appartient à une fenêtre fixe et à cinq fenêtres glissantes (couleur vive).}
+\label{fig:fenetres}
+\end{figure}
+
+\subsection{L'heure de la mesure et l'heure d'arrivée}
+
+Une mesure faite à 14\,h\,05 peut n'arriver qu'à 14\,h\,07, parce que le réseau a eu un problème. Dans quelle fenêtre la compter ? Il existe deux horloges : l'\mot{heure de l'événement}, inscrite dans le message par le capteur, et l'\mot{heure de traitement}, celle de l'ordinateur qui calcule. Nous utilisons toujours la première. La mesure compte pour 14\,h\,05, là où elle s'est vraiment produite, et si l'on refait le calcul demain, on retrouve les mêmes fenêtres.
+
+\subsection{Le watermark, ou jusqu'à quand attendre}
+
+Utiliser l'heure de l'événement crée une difficulté : à 14\,h\,08, peut-on considérer que la fenêtre de 14\,h\,05 est terminée ? Une mesure en retard peut toujours arriver. On ne peut pas attendre indéfiniment, car il faudrait garder toutes les fenêtres en mémoire.
+
+Le \mot{watermark} (littéralement, la marque laissée par le niveau de l'eau) est la règle qui tranche. Spark regarde l'heure de mesure la plus récente qu'il ait vue et retire un délai fixe, chez nous deux minutes. Tout ce qui est plus ancien que cette limite est considéré comme arrivé trop tard (figure~\ref{fig:watermark}). Nous avons choisi deux minutes parce que les retards simulés vont jusqu'à 90 secondes.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=1.13cm,font=\footnotesize,>={Stealth[length=5pt]}]
+\fill[rougec!10] (-0.5,-0.45) rectangle (8,0.45);
+\fill[vert!10] (8,-0.45) rectangle (10,0.45);
+\draw[->,thick] (-0.5,0) -- (11.4,0) node[right,align=left] {heure de\\la mesure};
+\foreach \i in {0,2,4,6}{\draw (\i,0.1) -- (\i,-0.1);\node[below,text=gris] at (\i,-0.45) {14\,h\,0\i};}
+\draw (8,0.1) -- (8,-0.1);\node[below,text=gris] at (8,-0.45) {14\,h\,08};
+\draw (10,0.1) -- (10,-0.1);\node[below,text=gris] at (10,-0.45) {14\,h\,10};
+\draw[thick,densely dashed] (8,-0.45) -- (8,1.35) node[above] {\textbf{watermark}};
+\node[circle,fill=bleu,inner sep=2pt] at (10,0) {};
+\draw[->] (10,1.3) node[above,align=center] {mesure la plus\\récente} -- (10,0.15);
+\node[circle,fill=vert,inner sep=2pt] at (9.25,0) {};
+\draw[->] (9.25,-1.45) node[below,align=center] {45 s de retard :\\\textbf{comptée}} -- (9.25,-0.15);
+\node[circle,fill=rougec,inner sep=2pt] at (0,0) {};
+\draw[->] (0,1.3) node[above,align=center] {10 min de retard :\\\textbf{écartée}} -- (0,0.15);
+\draw[decorate,decoration={brace,amplitude=4pt}] (8.05,0.55) -- (9.95,0.55) node[midway,above=5pt] {2 min};
+\end{tikzpicture}
+\caption{Le watermark à 14\,h\,10. Il avance avec les données : dès qu'une mesure de 14\,h\,11 arrive, il passe à 14\,h\,09.}
+\label{fig:watermark}
+\end{figure}
+
+C'est un compromis assumé. Un délai plus long tolère plus de retards, mais demande plus de mémoire. Un délai plus court oublie plus vite, au risque d'écarter des mesures valables.
+
+\subsection{Les doublons et l'écriture que l'on peut répéter}
+
+Quand un capteur envoie une mesure et ne reçoit pas de confirmation, il ne sait pas si elle s'est perdue à l'aller ou si c'est la confirmation qui s'est perdue au retour. Dans le doute, il renvoie. Il vaut mieux recevoir une mesure deux fois que pas du tout, mais elle ne doit compter qu'une fois dans la moyenne. C'est le rôle de \code{event\_id} : une copie porte le même numéro que l'original, et Spark écarte un numéro déjà vu. Là encore, le watermark limite la mémoire nécessaire : les numéros sont retenus au moins deux minutes, puis oubliés.
+
+La même prudence s'applique à l'autre bout, quand Spark écrit ses résultats. Si l'on dit à la base de données « ajoute une ligne », répéter l'ordre crée deux lignes. Si on lui dit « la moyenne de la salle R3 pour la fenêtre de 14\,h\,05 vaut 5,7 », on peut le répéter dix fois sans rien changer. Une opération que l'on peut répéter sans conséquence est dite \mot{idempotente}. Toutes les fenêtres sont écrites de cette façon.
+
+\subsection{Le checkpoint, pour reprendre après une panne}
+
+Reste le cas où le programme de calcul s'arrête net, par exemple après une coupure de courant. À chaque micro-lot, Spark note sur disque où il en est : jusqu'à quel offset il a lu, et le contenu de son état. Ce carnet s'appelle le \mot{checkpoint} (figure~\ref{fig:checkpoint}).
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\footnotesize,>={Stealth[length=5pt]}]
+\tikzset{b/.style={draw=#1,fill=#1!12,rounded corners=2pt,minimum height=10mm,align=center,inner xsep=5pt}}
+\node[b=vert] (a) at (0,0) {lot 61\\messages 3000--3049};
+\node[b=rougec] (c) at (3.6,0) {lot 62\\messages 3050--3099};
+\node[b=vert] (d) at (8.2,0) {lot 62 rejoué\\messages 3050--3099};
+\node[b=vert] (e) at (12.4,0) {lot 63\\tout le retard};
+\draw[->] (a) -- (c);
+\draw[densely dashed,rougec,thick] (5.72,0.95) -- (5.72,-0.95);
+\node[text=rougec,align=center] at (5.72,1.25) {panne puis redémarrage};
+\draw[->,gris] (c.east) -- (d.west);
+\draw[->] (d) -- (e);
+\node[align=center,text=gris] at (0,-1.15) {terminé et noté\\dans le checkpoint};
+\node[align=center,text=gris] at (3.6,-1.15) {commencé,\\jamais confirmé};
+\node[align=center,text=gris] at (8.2,-1.15) {mêmes messages,\\même résultat};
+\node[align=center,text=gris] at (12.4,-1.15) {ce que Kafka a gardé\\pendant l'arrêt};
+\end{tikzpicture}
+\caption{La reprise après une panne (les numéros sont donnés en exemple).}
+\label{fig:checkpoint}
+\end{figure}
+
+Au redémarrage, Spark relit son carnet, refait le lot interrompu, puis rattrape son retard. Trois éléments sont nécessaires pour que rien ne soit perdu ni compté deux fois, et aucun ne suffit seul : Kafka a gardé les messages, le checkpoint dit où reprendre, et l'écriture idempotente rend le lot rejoué sans effet.
+
+\subsection{La base de données et le tableau de bord}
+
+Kafka garde les mesures brutes, mais il n'est pas fait pour répondre à la question « quel est l'état de la salle R3 ? ». Les résultats sont donc rangés dans \mot{PostgreSQL}, une base de données classique, faite de tableaux que l'on interroge. \mot{Grafana}, un outil d'affichage, relit cette base toutes les cinq secondes et dessine les graphiques.
+
+\section{Le projet, en suivant une mesure}
+
+La figure~\ref{fig:archi} montre la chaîne complète. Nous la parcourons de gauche à droite avec une mesure réelle : celle du capteur \code{R3-S02}, dans la salle des produits laitiers, à \exTime, pendant que la porte est ouverte.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,>={Stealth[length=5.5pt]}]
+\tikzset{n/.style={draw=#1,fill=#1!10,rounded corners=3pt,line width=.8pt,minimum height=14mm,text width=22.5mm,align=center},
+         s/.style={draw=gris,fill=white,rounded corners=3pt,text width=27mm,align=center,font=\footnotesize,minimum height=9mm},
+         l/.style={font=\footnotesize,text=gris,align=center}}
+\node[n=gris] (g) at (0,0) {\textbf{Générateur}\\\footnotesize 20 capteurs,\\5 salles};
+\node[n=bleu] (k) at (3.4,0) {\textbf{Kafka}\\\footnotesize journal des mesures};
+\node[n=orangec] (s) at (6.8,0) {\textbf{Spark}\\\footnotesize 4 requêtes en continu};
+\node[n=bleu] (p) at (10.2,0) {\textbf{PostgreSQL}\\\footnotesize résultats, seuils};
+\node[n=vert] (v) at (13.6,0) {\textbf{Grafana}\\\footnotesize tableau de bord};
+\draw[->] (g) -- (k); \draw[->] (k) -- (s); \draw[->] (s) -- (p); \draw[->] (p) -- (v);
+\node[s] (d) at (3.4,-2.2) {messages rejetés, avec la raison};
+\node[s] (q) at (6.8,-2.2) {archive de toutes les mesures valides};
+\draw[->] (s.south west) -- (d.north east); \draw[->] (s) -- (q);
+\draw[->,densely dashed] ($(p.north)+(-0.3,0)$) to[out=140,in=40] node[l,above] {plages autorisées de chaque salle} ($(s.north)+(0.3,0)$);
+\node[s] (i) at (0,-2.2) {pannes provoquées à la demande};
+\draw[->] (i) -- (g);
+\end{tikzpicture}
+\caption{La chaîne complète, du capteur à l'écran.}
+\label{fig:archi}
+\end{figure}
+
+\subsection{Le générateur}
+
+Un programme Python joue le rôle des capteurs. Il ne tire pas des nombres au hasard : chaque salle a une vraie température, qui évolue selon une règle physique simple. Quand tout va bien, elle est ramenée vers sa consigne, 3,5\degc{} pour les produits laitiers. Quand la porte s'ouvre ou que le froid tombe en panne, elle dérive vers celle du couloir, 20\degc. Chaque capteur lit cette température avec un léger décalage et un peu de bruit, comme un vrai capteur.
+
+Le réseau simulé n'est pas parfait non plus : environ 2\,\% des mesures arrivent avec 1 à 20 secondes de retard, et 0,5\,\% sont envoyées deux fois. Enfin, on peut provoquer une panne à tout moment. Le générateur note alors l'heure exacte du début, ce qui permettra de mesurer combien de temps le système a mis à la voir.
+
+Notre capteur mesure \exTemp\degc{} et \exHum\,\% d'humidité. Il envoie à Kafka le message montré dans la partie~II.
+
+\subsection{Kafka}
+
+Le message est rangé dans la partition \exPart, à l'offset \exOff. Toutes les mesures de \code{R3-S02} vont dans cette même partition, puisque la clé est l'identifiant du capteur. L'interface web de Kafka permet de voir les messages un par un (figure~\ref{fig:kafkaui}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{kafka_messages.png}
+\caption{Les derniers messages de \code{sensor.readings} dans l'interface de Kafka. De gauche à droite : l'offset, la partition, l'heure d'envoi, la clé et le début du contenu. Les lignes 28693 et 28691 portent le même \code{event\_id} : c'est un doublon ordinaire du réseau, que Spark écartera.}
+\label{fig:kafkaui}
+\end{figure}
+
+\subsection{Spark}
+
+Quatre requêtes lisent le même topic, chacune à son rythme et avec son propre checkpoint (tableau~\ref{tab:requetes}, figure~\ref{fig:sparkui}).
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{lXl}
+\toprule
+Requête & Ce qu'elle fait & Résultat\\
+\midrule
+\code{dlq} & met de côté les messages illisibles ou absurdes, avec la raison & un second topic Kafka\\
+\addlinespace[2pt]
+\code{lake} & archive toutes les mesures valides, telles quelles & des fichiers, un dossier par jour\\
+\addlinespace[2pt]
+\code{sensor\_windows} & moyenne par capteur, fenêtres fixes d'une minute, puis calcul de tendance & courbe bleue, WARNING\\
+\addlinespace[2pt]
+\code{room\_windows} & moyenne par salle, fenêtres glissantes de cinq minutes, puis comparaison aux limites & courbe orange, ALERT\\
+\bottomrule
+\end{tabularx}
+\caption{Les quatre requêtes Spark.}
+\label{tab:requetes}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{spark_ui.png}
+\caption{Les quatre requêtes vues dans l'interface de Spark. \emph{Avg Input /sec} est le nombre de messages reçus par seconde.}
+\label{fig:sparkui}
+\end{figure}
+
+Notre mesure est lisible et plausible, elle passe donc la validation. Son \code{event\_id} n'a jamais été vu, elle n'est donc pas un doublon. Elle entre dans la fenêtre fixe de \exWinA{} à \exWinB{} de son capteur, qui réunit \exWinN{} mesures, une toutes les deux secondes, pour une moyenne de \exWinAvg\degc. Elle entre aussi dans cinq fenêtres glissantes de sa salle (tableau~\ref{tab:cinq}). Chacune compte environ 600 mesures : quatre capteurs, une mesure toutes les deux secondes, pendant cinq minutes.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lccc}
+\toprule
+Fenêtre de cinq minutes & Mesures & Moyenne & Statut\\
+\midrule
+\input{fenetres.tex}
+\end{tabular}
+\caption{Les cinq fenêtres qui contiennent notre mesure. La limite haute de la salle est 6\degc.}
+\label{tab:cinq}
+\end{table}
+
+Ce tableau montre pourquoi l'alerte met du temps à venir. La mesure est déjà à \exTemp\degc, bien au-dessus de la limite, mais la première fenêtre contient encore plus de deux minutes d'avant l'incident, qui tirent sa moyenne sous 6\degc. Plus la fenêtre commence tard, plus la part de minutes chaudes est grande, et les quatre suivantes sont en alerte.
+
+Voici le cœur de la requête, un peu simplifié. Même sans connaître Python, on y retrouve les notions de la partie~II, dans l'ordre :
+\begin{lstlisting}
+mesures.withWatermark("event_time", "2 minutes")              # retard toléré
+       .dropDuplicatesWithinWatermark(["event_id"])           # chaque mesure compte une fois
+       .groupBy(window("event_time", "5 minutes", "1 minute"), "room_id")   # fenêtres
+       .agg(avg("temperature"), avg("humidity"), count("*"))  # moyennes
+       .join(rooms, "room_id", "left")                        # limites de la salle
+\end{lstlisting}
+
+La dernière ligne rapproche chaque moyenne de la plage autorisée de sa salle. Cette plage est lue dans la base à chaque micro-lot. Si un responsable change une limite, elle s'applique donc dès le lot suivant, sans rien redémarrer.
+
+\subsection{La règle de l'alerte et celle de l'avertissement}
+
+Une fenêtre déclenche une \mot{alerte} si sa moyenne sort de la plage et si elle est remplie à 80\,\% au moins, soit quatre minutes sur cinq. Sans cette seconde condition, une fenêtre qui vient de s'ouvrir donnerait l'alerte sur quelques secondes de mesures.
+
+L'\mot{avertissement} cherche à prévenir plus tôt. À chaque micro-lot, le programme trace la droite qui passe au mieux par les six dernières minutes de la salle, et la prolonge. Si cette droite touche une limite dans moins de dix minutes, il avertit. Il ne le fait que si la pente est nette, si les points sont bien alignés et si la salle s'éloigne du milieu de sa plage. Cette dernière condition vient d'une erreur observée pendant les essais : après la fermeture d'une porte, la température redescend vite, et le programme annonçait à tort que la salle allait devenir trop froide. Il avertit aussi, sans calcul, dès que la dernière minute est hors limite.
+
+\subsection{PostgreSQL et Grafana}
+
+Spark écrit chaque fenêtre modifiée dans la base, sur la ligne qui lui correspond. Grafana la relit et l'affiche dans les cinq secondes. Le tableau de bord comprend aussi, plus bas, les incidents, les capteurs suspects et la santé de la chaîne elle-même.
+
+\section{Quand tout va mal}
+
+Un système de surveillance n'a d'intérêt que s'il tient quand les choses se passent mal. Nous avons donc joué un scénario de dix-neuf minutes qui enchaîne huit problèmes, et tué le programme de calcul en plein milieu.
+
+\subsection{Une panne de froid, lente et discrète}
+
+La porte ouverte se voit vite. Une panne du groupe froid est plus sournoise, car la salle se réchauffe lentement. À \coolStart, on arrête le froid dans la salle des vaccins, qui doit rester entre 2 et 8\degc{} (figure~\ref{fig:froid}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{froid.pdf}
+\caption{Panne de froid dans la salle des vaccins. L'avertissement vient de la tendance, alors que la salle est encore dans sa plage.}
+\label{fig:froid}
+\end{figure}
+
+L'avertissement tombe au bout de \coolWarnD. La salle est alors à \coolWarnTemp\degc, donc encore dans sa plage. Mais la droite tracée sur les dernières minutes monte de \coolSlope\degc{} par minute et atteindrait la limite dans \coolEta{} minutes. La salle la franchit en fait plus tôt : la droite s'appuie encore en partie sur les minutes calmes d'avant la panne, et sous-estime donc la pente. Elle a tout de même vu le problème alors que la salle était dans sa plage. L'alerte, elle, arrive après \coolAlertD. La tendance fait donc gagner \coolGain, un temps utile pour envoyer quelqu'un ou déplacer les vaccins.
+
+\subsection{Le programme de calcul s'arrête net}
+
+À \killT, on tue Spark sans prévenir, puis on le relance une minute plus tard. Pendant ce temps, les capteurs continuent d'envoyer et Kafka continue d'écrire. La figure~\ref{fig:crash} montre le trou, puis le rattrapage. Le premier lot après la reprise lit d'un coup les \catchRows{} messages accumulés, en \catchS{} secondes, et les suivants retrouvent leur taille habituelle. Cette fois, l'arrêt est tombé entre deux lots : il n'y avait donc pas de lot interrompu à rejouer, seulement du retard à rattraper.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.9\linewidth]{crash.pdf}
+\caption{Nombre de messages lus par chaque micro-lot, avant et après l'arrêt. Rien n'est lu pendant l'arrêt, et tout est rattrapé au premier lot.}
+\label{fig:crash}
+\end{figure}
+
+\subsection{Des messages en double, en retard ou illisibles}
+
+Trois autres problèmes sont provoqués pendant le scénario (figure~\ref{fig:compteurs}).
+
+\begin{itemize}
+\item \mot{Doublons.} Un capteur envoie chaque mesure trois fois pendant trois minutes. Spark écarte \dup{} copies sur l'ensemble du scénario, en comptant les doublons ordinaires du réseau.
+\item \mot{Retards.} Les mesures de la salle R4 arrivent avec un retard allant jusqu'à 90 secondes. C'est moins que les deux minutes tolérées : elles sont comptées dans la bonne fenêtre, dont la moyenne est corrigée. Une mesure vieille de dix minutes, elle, est écartée.
+\item \mot{Messages illisibles.} Un message coupé au milieu et un autre avec une date absurde sont mis de côté, avec la raison du rejet (figure~\ref{fig:dlq}). Les jeter sans trace cacherait un défaut, et les laisser passer pourrait bloquer le programme. Pendant le développement, une seule date mal écrite suffisait d'ailleurs à arrêter tout le calcul.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.72\linewidth]{counters.png}
+\caption{Les compteurs à la fin du scénario : une mesure trop tardive, \dup{} doublons et deux messages rejetés.}
+\label{fig:compteurs}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{kafka_dlq.png}
+\caption{Un message rejeté. \code{error} donne la raison (l'heure de la mesure est absente ou invalide), et \code{origin} l'endroit exact où retrouver l'original : topic, partition, offset.}
+\label{fig:dlq}
+\end{figure}
+
+\subsection{Un capteur qui ment}
+
+Un capteur peut se dérégler alors que la salle va bien. On fait donc dériver \code{R3-S02} de 0,5\degc{} par minute. Le projet compare chaque capteur à la valeur du milieu (la médiane) des quatre capteurs de la salle. L'écart atteint \driftMax\degc, et le capteur est signalé comme suspect dès qu'il dépasse 1\degc{} pendant trois minutes (figure~\ref{fig:derive}). L'avertissement de tendance utilise lui aussi la médiane, pour ne pas être trompé par un seul capteur.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.84\linewidth]{drift.png}
+\caption{Écart de chaque capteur à la médiane de sa salle. Dix-neuf restent près de zéro, un seul s'éloigne.}
+\label{fig:derive}
+\end{figure}
+
+\subsection{Rien n'a été perdu ?}
+
+Voir des courbes reprendre ne prouve pas que les chiffres sont justes. Un outil séparé refait donc le compte par un autre chemin : il relit tout le journal Kafka sans passer par Spark, retire lui-même les doublons, et compte combien de mesures chaque capteur a faites chaque minute. Il compare ensuite avec ce que Spark a écrit dans la base.
+
+Sur ce scénario, il a relu \verMsgs{} messages et comparé \verTotal{} cases (un capteur pendant une minute). Le compte est identique dans \verEqual{} cases. La dernière diffère d'une seule mesure : celle qui avait dix minutes de retard, écartée volontairement. Malgré l'arrêt brutal, aucune autre mesure n'a été perdue, et aucune n'a été comptée deux fois.
+
+\section{Résultats, choix et limites}
+
+\subsection{Les résultats}
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lcc}
+\toprule
+Incident & Avertissement après & Alerte après\\
+\midrule
+Porte ouverte, produits laitiers & \doorWarnD & \doorAlertD\\
+Panne de froid, vaccins & \coolWarnD & \coolAlertD\\
+\bottomrule
+\end{tabular}
+\caption{Délai entre le début réel de l'incident et sa détection.}
+\label{tab:delais}
+\end{table}
+
+Avec dix messages par seconde, le système est loin de sa limite. Un essai séparé à 500 messages par seconde, soit cinquante fois plus, n'a créé aucun retard. À 1\,500, le retard s'est accumulé, non par manque de puissance mais à cause d'un plafond que nous avions fixé trop bas sur la taille des lots, et que nous avons relevé depuis.
+
+\subsection{Pourquoi ces outils}
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{lXl}
+\toprule
+Choix & Raison principale & Autre option\\
+\midrule
+Kafka & c'est un journal que l'on peut relire, ce dont dépendent la reprise après panne et la vérification & RabbitMQ\\
+Spark & fenêtres, watermark et checkpoints sont déjà intégrés & Flink\\
+PostgreSQL & mise à jour d'une ligne par sa clé, et volume modeste & Cassandra\\
+Grafana & lit PostgreSQL directement, et le tableau de bord est un simple fichier du projet & Kibana\\
+\bottomrule
+\end{tabularx}
+\caption{Les choix techniques.}
+\label{tab:choix}
+\end{table}
+
+\subsection{Les limites}
+
+\begin{itemize}
+\item Les données sont simulées, et la physique est accélérée. Une vraie chambre froide se réchauffe en général plus lentement, et les délais mesurés ici ne se transposent donc pas tels quels.
+\item Tout tourne sur une seule machine, avec un seul serveur Kafka. Le système survit à l'arrêt d'un programme, pas à la perte de l'ordinateur ou de son disque. En production, Kafka tournerait sur plusieurs machines qui gardent chacune une copie.
+\item Une moyenne sur cinq minutes met plusieurs minutes à réagir, par construction. La raccourcir accélérerait l'alerte, mais multiplierait les fausses alertes à chaque ouverture de porte.
+\item La moyenne d'une salle, à la différence de la tendance, inclut les capteurs déréglés. Un capteur très faux pourrait à lui seul déclencher une alerte.
+\item L'alerte s'affiche à l'écran, mais n'envoie ni message ni appel.
+\end{itemize}
+
+\section{Le lancer soi-même}
+
+Avec Docker Desktop, un logiciel gratuit pour un usage personnel ou éducatif, qui installe et lance tous les programmes d'un coup, deux commandes suffisent dans le dossier du projet. La première, à sauter si le dossier contient déjà un fichier \code{.env}, copie le fichier de configuration, dans lequel il faut choisir deux mots de passe :
+\begin{lstlisting}
+copy .env.example .env
+docker compose up -d --build
+\end{lstlisting}
+
+Le tableau de bord est ensuite à l'adresse \code{http://localhost:3000/d/coldchain/cold-rooms}, et les courbes orange apparaissent après environ quatre minutes. Pour ouvrir la porte de la salle R3 pendant quatre minutes, puis tout arrêter :
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.inject door_open --room R3 --minutes 4
+docker compose stop
+\end{lstlisting}
+L'interface de Kafka est sur \code{http://localhost:8080} et celle de Spark sur \code{http://localhost:4040}. Le fichier \code{README.md} décrit les autres pannes et l'installation sans Docker.
+
+\section*{Conclusion}
+
+Calculer une moyenne de température tient en une ligne. Ce qui demande du travail, c'est de garantir qu'elle reste juste quand des mesures arrivent en retard, en double ou abîmées, et quand le programme s'arrête. Chaque notion de ce document répond à l'une de ces questions : les fenêtres disent sur quoi calculer, le watermark jusqu'à quand attendre, l'identifiant unique et l'écriture idempotente évitent de compter deux fois, et le journal de Kafka joint au checkpoint permet de reprendre sans rien perdre. Ces idées ne sont pas propres aux chambres froides. On les retrouve dès qu'il faut réagir à des données qui n'arrêtent pas d'arriver, comme des paiements, du trafic routier ou des clics sur un site.
+
+\section*{Glossaire}
+
+{\small\noindent
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l X@{}}
+\toprule
+Alerte & la moyenne sur cinq minutes d'une salle est hors de sa plage\\
+Avertissement & la dernière minute est hors plage, ou la tendance l'annonce\\
+Checkpoint & carnet sur disque où Spark note jusqu'où il a lu et ce qu'il a en mémoire\\
+Clé & valeur qui décide de la partition d'un message ; ici, l'identifiant du capteur\\
+Docker & outil qui lance des programmes dans des environnements isolés et prêts à l'emploi\\
+État & ce qu'une requête garde en mémoire entre deux lots\\
+Fenêtre & tranche de temps sur laquelle on calcule\\
+Heure de l'événement & heure à laquelle la mesure a été faite, écrite dans le message\\
+Idempotent & que l'on peut répéter sans changer le résultat\\
+JSON & format de texte fait de noms et de valeurs\\
+Micro-lot & petit paquet de messages traité d'un coup, ici toutes les cinq secondes\\
+Offset & numéro d'ordre d'un message dans sa partition\\
+Partition & une des parties d'un topic, remplie dans l'ordre\\
+Requête & calcul qui tourne en continu sur un flux\\
+Topic & journal Kafka consacré à un sujet\\
+Watermark & limite au-delà de laquelle une mesure est jugée trop en retard\\
+\bottomrule
+\end{tabularx}}
+
+\end{document}

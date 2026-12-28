@@ -1,0 +1,20 @@
+# The serving database. Values come from the environment (scripts\start.ps1 exports .env).
+apiVersion: 1
+datasources:
+  - name: coldchain
+    uid: coldchain-pg
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: ${PG_HOST}:${PG_PORT}
+    user: ${PG_USER}
+    isDefault: true
+    editable: false
+    jsonData:
+      database: ${PG_DB}
+      sslmode: disable
+      postgresVersion: 1800
+      timescaledb: true
+      maxOpenConns: 10
+      timeInterval: 5s
+    secureJsonData:
+      password: ${PG_PASSWORD}

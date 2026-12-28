@@ -1,0 +1,11 @@
+room            failure        warned before the limit   margin median / smallest
+Freezer A       cooling         7/10                       78 /   2 min
+Freezer A       cooling_slow    6/10                       47 /   2 min
+Freezer B       cooling         9/10                       82 /  45 min
+Freezer B       cooling_slow    9/10                       93 /  22 min
+Dairy           cooling         8/10                      106 /  21 min
+Dairy           cooling_slow    7/10                       84 /  32 min
+Fresh produce   cooling        10/10                      110 /  43 min
+Fresh produce   cooling_slow    9/10                      155 /  61 min
+Vaccines        cooling        10/10                      482 / 147 min
+Vaccines        cooling_slow   10/10                      478 /  41 min

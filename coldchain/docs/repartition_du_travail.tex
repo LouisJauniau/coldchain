@@ -1,0 +1,259 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\frenchsetup{SmallCapsFigTabCaptions=false}
+\usepackage{newtxtext,newtxmath}
+\renewcommand{\ttdefault}{lmtt}
+\usepackage{textcomp}
+\usepackage{microtype}
+\usepackage[left=2.3cm,right=2.3cm,top=2.2cm,bottom=2.2cm]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{float}
+\usepackage{booktabs,tabularx,array}
+\usepackage{caption,titlesec,enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{2pt}
+\captionsetup{font=small,labelsep=period,skip=5pt}
+\renewcommand{\thesection}{\Roman{section}}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection.}{.5em}{}
+\titleformat{\subsection}[runin]{\normalfont\normalsize\bfseries}{}{0pt}{}[.]
+\titlespacing*{\section}{0pt}{14pt}{4pt}
+\titlespacing*{\subsection}{0pt}{7pt}{.5em}
+\setlist{nosep,leftmargin=1.6em}
+\setlist[itemize]{label=\textbullet,itemsep=2pt}
+\hypersetup{pdftitle={Répartition du travail, projet coldchain}}
+\definecolor{pa}{HTML}{257DE0}
+\definecolor{pb}{HTML}{D9601F}
+\definecolor{pc}{HTML}{008A17}
+\definecolor{pd}{HTML}{7A4FC0}
+\definecolor{gris}{HTML}{666666}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\degc}{\,\textdegree C}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\renewcommand{\arraystretch}{1.15}
+
+\begin{document}
+\renewcommand{\tablename}{Tableau}
+
+\noindent{\small Traitement de données en flux \hfill Projet \emph{coldchain}}
+
+\begin{center}
+{\Large\bfseries Répartition du travail en quatre parts}\\[6pt]
+Surveillance de chambres froides en temps réel : qui a fait quoi, avec quels fichiers et quels résultats
+\end{center}
+
+\section{Vue d'ensemble}
+
+Le projet surveille cinq chambres froides. Vingt capteurs simulés envoient leurs mesures à Kafka, Spark les traite en continu, une base de données garde les résultats et Grafana les affiche. Le travail suit ce trajet : chaque personne a la charge d'un morceau de la chaîne, du code jusqu'aux tests (figure~\ref{fig:chaine}).
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,b/.style={draw=#1,fill=#1!10,thick,rounded corners=2pt,minimum height=11mm,minimum width=23mm,align=center},
+ a/.style={-{Stealth},thick,gris}]
+\node[b=pa] (sim) at (0,0) {Simulateur};
+\node[b=pb] (kaf) at (3.3,0) {Kafka};
+\node[b=pb] (spa) at (6.6,0) {Spark};
+\node[b=pd] (bas) at (9.9,0) {TimescaleDB};
+\node[b=pd] (gra) at (13.2,0) {Grafana};
+\node[b=pa] (ree) at (0,-1.9) {Vraie chambre\\froide (données)};
+\node[b=pc] (reg) at (6.6,-1.9) {Règles de\\détection};
+\node[b=pc] (eva) at (3.3,-1.9) {Évaluation};
+\node[b=pd] (ver) at (9.9,-1.9) {Vérification};
+\node[b=pd] (doc) at (13.2,-1.9) {Docker};
+\draw[a] (sim)--(kaf); \draw[a] (kaf)--(spa); \draw[a] (spa)--(bas); \draw[a] (bas)--(gra);
+\draw[a] (ree)--(sim); \draw[a] (ree)--(eva); \draw[a] (eva)--(reg); \draw[a] (reg)--(spa); \draw[a] (ver)--(bas);
+\foreach \c/\t/\x in {pa/Personne 1/1.8,pb/Personne 2/5,pc/Personne 3/8.2,pd/Personne 4/11.4}
+ {\fill[\c] (\x-1.05,-3.2) rectangle ++(.28,.28); \node[anchor=base west,\c] at (\x-.7,-3.16) {\textbf{\t}};}
+\end{tikzpicture}
+\caption{La chaîne et la personne responsable de chaque morceau.}
+\label{fig:chaine}
+\end{figure}
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{@{}lLLr@{}}
+\toprule
+ & Part & Question à laquelle elle répond & Lignes \\
+\midrule
+\textcolor{pa}{\textbf{Personne 1}} & Simulation et arrivée des données & D'où viennent les mesures, et ressemblent-elles à la réalité ? & 868 \\
+\textcolor{pb}{\textbf{Personne 2}} & Kafka et traitement Spark & Comment les traiter en continu sans rien perdre ni compter deux fois ? & 706 \\
+\textcolor{pc}{\textbf{Personne 3}} & Détection des incidents et évaluation & Y a-t-il un problème, lequel, et peut-on croire l'alerte ? & 733 \\
+\textcolor{pd}{\textbf{Personne 4}} & Stockage, tableau de bord et exploitation & Que voit l'opérateur, et comment prouver que c'est juste ? & 908 \\
+\bottomrule
+\end{tabularx}
+\caption{Les quatre parts. Le nombre de lignes compte le code, le SQL et les fichiers de configuration, tests compris. Le fichier du tableau de bord, produit par un programme, n'est pas compté.}
+\end{table}
+
+\section{Personne 1 : simulation et arrivée des données}
+
+\subsection{Mission} Fournir au reste de la chaîne un flux de mesures crédible, avec ses défauts, et pouvoir provoquer une panne à la demande.
+
+\subsection{Travail réalisé}
+\begin{itemize}
+\item \textbf{Préparation de vraies mesures.} Récupération des données publiques d'une chambre froide de l'université de Hohenheim : 9 jours et 56 ouvertures de porte notées à la main. Sur les neuf capteurs, quatre ont été gardés (617\,613 mesures) ; les autres ont été déplacés pendant l'expérience ou ont de longs trous.
+\item \textbf{Modèle physique d'une chambre.} Il suit deux températures, celle de l'air, qui réagit en minutes, et celle des murs et des produits, qui réagit en heures. Il calcule aussi l'humidité, le groupe froid qui démarre et s'arrête, le dégivrage toutes les six heures et l'échange d'air quand la porte est ouverte.
+\item \textbf{Calage sur le réel.} Onze constantes du modèle ont été ajustées automatiquement sur deux jours de vraies mesures, puis contrôlées sur deux autres jours. L'erreur y est de 0,75\degc{} et de 4 points d'humidité.
+\item \textbf{Description de l'entrepôt.} Cinq chambres (deux congélateurs, produits laitiers, fruits et légumes, vaccins), quatre capteurs chacune, avec leur plage autorisée et la durée que les produits supportent.
+\item \textbf{Journées normales réalistes.} Ouvertures de porte brèves pendant les heures de travail, bruit d'humidité, écart permanent propre à chaque capteur. Sans cela, on ne pourrait pas compter les fausses alertes.
+\item \textbf{Générateur.} Chaque capteur envoie un message JSON toutes les 5 secondes, avec six champs : identifiant du message, capteur, chambre, heure de la mesure, température, humidité. L'horloge simulée envoie d'abord 30 heures d'historique, avance ensuite 30 fois plus vite que le temps réel, puis rejoint l'heure actuelle. Environ 2\,\% des messages partent en retard et 0,5\,\% en double, volontairement.
+\item \textbf{Injection de pannes.} Une commande déclenche onze problèmes différents : porte ouverte, panne de froid, capteur cassé, muet, bloqué ou qui dérive, horloge en avance, doublons, réseau lent, mesure très en retard, message illisible. L'heure de début est notée dans la base, ce qui permet de mesurer le délai de détection.
+\end{itemize}
+
+\subsection{Problème résolu} Le premier simulateur était faux. Une porte ouverte cinq minutes réchauffait la chambre de 9 à 24\degc, contre 0,4 à 1,6\degc{} en vrai, et l'humidité baissait au lieu de monter. Le modèle a été réécrit en calculant la quantité de vapeur d'eau dans l'air, et non directement le pourcentage d'humidité.
+
+{\raggedright \subsection{Fichiers} \code{physics.py}, \code{simulator.py}, \code{catalog.py}, \code{generator.py}, \code{inject.py} (dossier \code{coldchain/}) ; \code{real\_data.py}, \code{calibrate.py} (dossier \code{evaluation/}) ; \code{tests/test\_physics.py}, trois tests.\par}
+
+\section{Personne 2 : Kafka et traitement Spark}
+
+\subsection{Mission} Transporter les mesures et les transformer en résultats, en continu, même quand des messages arrivent en retard, en double, ou quand le programme s'arrête brutalement.
+
+\subsection{Travail réalisé}
+\begin{itemize}
+\item \textbf{Topics Kafka.} \code{sensor.readings} a trois partitions et garde les messages sept jours. La clé est le capteur, donc les mesures d'un même capteur restent dans l'ordre. Un second topic, \code{sensor.readings.dlq}, garde trente jours les messages refusés.
+\item \textbf{Contrôle à l'entrée.} Chaque message est vérifié selon sept motifs de refus : illisible, champ manquant, date invalide, date dans le futur, température ou humidité impossible, clé incohérente. Un message refusé est mis de côté avec sa raison et sa position d'origine.
+\item \textbf{Retards et doublons.} Une mesure est rangée à l'heure où elle a été prise. Le programme attend les retardataires deux minutes (le \emph{watermark}) et ne compte qu'une fois deux messages portant le même identifiant.
+\item \textbf{Cinq requêtes Spark}, présentées dans le tableau~\ref{tab:req}.
+\item \textbf{Opérateur à mémoire.} Spark garde l'état de chaque chambre d'une minute à l'autre et y applique les règles de la personne 3. Un minuteur le réveille quand une chambre n'envoie plus rien, sinon le silence passerait inaperçu.
+\item \textbf{Écriture sans doublon.} Chaque lot est écrit en une seule transaction, et une ligne déjà présente est remplacée. Un lot rejoué après une panne ne change donc rien au résultat.
+\item \textbf{Suivi du programme.} Débit, durée des lots, retard sur Kafka et taille de la mémoire sont enregistrés à chaque lot.
+\item \textbf{Passage des vraies mesures dans toute la chaîne}, à la place du simulateur.
+\end{itemize}
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{@{}lLL@{}}
+\toprule
+Requête & Calcul & Sortie \\
+\midrule
+\code{sensor\_minutes} & moyenne par capteur et par minute & base, corrigée si une mesure arrive en retard \\
+\code{room\_windows} & moyenne par chambre sur 5 minutes, toutes les minutes, comparée à la plage autorisée & base, corrigée de la même façon \\
+\code{monitor} & décisions, sur des minutes terminées & base, écrites une fois pour toutes \\
+\code{dlq} & tri des messages refusés & second topic Kafka \\
+\code{lake} & copie de toutes les mesures valides & fichiers Parquet, un dossier par jour \\
+\bottomrule
+\end{tabularx}
+\caption{Les cinq requêtes du programme Spark.}
+\label{tab:req}
+\end{table}
+
+\subsection{Problème résolu} Un seul message daté du lendemain rendait le système aveugle : les 12\,000 mesures suivantes étaient toutes jugées en retard et jetées. C'est maintenant Kafka qui note l'heure d'arrivée, et une mesure datée de plus d'une minute après son arrivée est refusée.
+
+\subsection{Résultat} Spark a été tué en plein travail, puis relancé une minute plus tard : les 9\,607 messages en attente ont été rattrapés en 11 secondes.
+
+{\raggedright \subsection{Fichiers} \code{config.py}, \code{setup.py}, \code{pipeline.py}, \code{monitor.py}, \code{sinks.py}, \code{metrics.py} (dossier \code{coldchain/}) ; \code{evaluation/replay\_kafka.py} ; \code{tests/test\_spark.py}, trois tests.\par}
+
+\section{Personne 3 : détection des incidents et évaluation}
+
+\subsection{Mission} Décider, à partir des mesures d'une chambre, s'il y a un problème, lequel, et quoi faire en premier. Puis mesurer honnêtement la qualité de ces décisions.
+
+\subsection{Travail réalisé}
+\begin{itemize}
+\item \textbf{Capteurs défectueux, examinés en premier.} Un capteur est signalé s'il est muet 5 minutes, bloqué sur la même valeur 20 minutes, ou éloigné de plus de 1,5\degc{} de son écart habituel pendant 15 minutes. S'il est bloqué ou faux, il est mis de côté et la chambre est jugée avec les autres.
+\item \textbf{Porte ouverte.} Un petit modèle statistique (régression logistique) reconnaît le saut d'humidité. Il est entraîné sur les ouvertures de la vraie chambre. L'alerte demande trois minutes positives sur quatre. Dans les congélateurs, une règle simple le remplace : 1,5\degc{} de plus en 5 minutes.
+\item \textbf{Panne de froid.} Le programme apprend la température habituelle au même moment des derniers dégivrages. Il annonce une panne si la chambre est plus chaude que d'habitude, porte fermée, et monte pendant 40 minutes, ou si elle reste trop chaude 90 minutes sans redescendre.
+\item \textbf{Sortie de plage et consigne.} L'alerte part après une durée fixée pour chaque chambre, et devient critique quand les produits ne sont plus sûrs. Chaque incident donne une action : fermer la porte, appeler un technicien, déplacer ou isoler les produits, réparer le capteur.
+\item \textbf{Banc d'essai.} 150 journées calmes pour compter les fausses alertes et 280 pannes pour mesurer les délais, avec des tirages jamais utilisés pour choisir les règles. Quatre méthodes plus simples servent de comparaison.
+\item \textbf{Essai sur la vraie chambre.} Chaque journée est jugée par un modèle qui ne l'a jamais vue.
+\end{itemize}
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{@{}Lrr@{}}
+\toprule
+Mesure (médiane pour les délais) & Première version & Version actuelle \\
+\midrule
+Fausses alertes, par chambre et par jour & 2,41 & 0,34 \\
+Panne de froid nette : délai, pannes vues & 98 min, 36/40 & 57 min, 39/40 \\
+Porte ouverte : délai, ouvertures vues & 3 min, 40/40 & 4 min, 38/40 \\
+Pannes de froid annoncées avant la limite & non mesuré & 85/100 \\
+Vraie chambre : ouvertures de 10 min ou plus vues & non mesuré & 36/42 \\
+\bottomrule
+\end{tabularx}
+\caption{Résultats de l'évaluation. Les quatre premières lignes viennent de la simulation.}
+\end{table}
+
+\subsection{Problème résolu} Pendant un essai, une panne de la chambre à vaccins est restée 2\,h\,40 sans alerte, et la moyenne toutes chambres confondues le cachait. Les résultats sont depuis donnés chambre par chambre. Une première correction, parfaite en simulation, donnait 6 fausses pannes sur les vraies mesures au lieu de 3. La version gardée en donne 4.
+
+\subsection{Limite connue} Une panne de froid sur quatre est aussi annoncée, à un moment, comme une porte ouverte, car l'air devient humide dans les deux cas.
+
+{\raggedright \subsection{Fichiers} \code{coldchain/detect.py} ; \code{train\_door.py}, \code{replay.py}, \code{benchmark.py}, \code{margin.py} et les résultats \code{results\_*.txt} (dossier \code{evaluation/}) ; \code{tests/test\_detect.py}, sept tests.\par}
+
+\section{Personne 4 : stockage, tableau de bord et exploitation}
+
+\subsection{Mission} Garder les résultats, les montrer à l'opérateur, faire démarrer l'ensemble avec une seule commande et prouver que les chiffres affichés sont justes.
+
+\subsection{Travail réalisé}
+\begin{itemize}
+\item \textbf{Base de données.} Sept tables dans TimescaleDB, une extension de PostgreSQL faite pour les données datées : chambres, moyennes par capteur, fenêtres par chambre, minutes décidées, incidents, suivi du programme, pannes injectées. Quatre d'entre elles sont découpées par période.
+\item \textbf{Durée de conservation.} Le détail par capteur est compressé après 7 jours et effacé après 90 jours. L'état des chambres, minute par minute, est gardé trois ans. Pour 90 jours de données, la compression fait passer de 415 à 68\,Mo.
+\item \textbf{Vues SQL.} Quatre vues préparent ce que lit l'écran : l'heure du flux, l'état actuel de chaque chambre, l'exposition des produits sur 24 heures et le délai de détection de chaque panne injectée.
+\item \textbf{Tableau de bord Grafana.} Rafraîchi toutes les 5 secondes et construit par un programme Python. En haut, une ligne par chambre avec son statut et la consigne, puis la liste des incidents, les courbes de température et d'humidité, et enfin la santé du programme Spark.
+\item \textbf{Docker.} Sept services démarrent dans le bon ordre avec \code{docker compose up} : Kafka, la base, la préparation, le générateur, Spark, Grafana et une interface pour regarder les messages. Deux autres servent aux commandes et aux tests.
+\item \textbf{Vérification indépendante.} Un outil relit tout Kafka sans passer par Spark, refait les moyennes et rejoue les décisions, puis compare avec la base.
+\item \textbf{Scénario de démonstration.} Douze problèmes sont enchaînés automatiquement, puis un rapport donne le délai de détection et le résultat de la vérification.
+\end{itemize}
+
+\subsection{Problème résolu} Avec 90 jours de données, la vue principale mettait 5,5 secondes à répondre, pour un écran rafraîchi toutes les 5 secondes, car elle relisait tout l'historique. Elle va maintenant chercher directement la dernière minute de chaque chambre et répond en 7 millisecondes.
+
+\subsection{Résultat} Après l'arrêt brutal de Spark, 53\,260 moyennes sur 53\,261 sont identiques au recalcul, et les 29 incidents aussi. La seule différence vient d'une mesure envoyée exprès avec dix minutes de retard. Sur les vraies données, les 51\,459 moyennes et les 56 incidents sont identiques.
+
+{\raggedright \subsection{Fichiers} \code{sql/schema.sql} ; \code{db.py}, \code{sql.py}, \code{verify.py}, \code{scenario.py} (dossier \code{coldchain/}) ; \code{infra/grafana/} ; \code{docker-compose.yml}, \code{Dockerfile}.\par}
+
+\section{Ce qui relie les quatre parts}
+
+Chaque part peut avancer seule, à condition de se mettre d'accord sur ce qui passe de l'une à l'autre (tableau~\ref{tab:inter}).
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{@{}P{3.1cm}L@{}}
+\toprule
+De, vers & Ce qui a été fixé ensemble \\
+\midrule
+Personne 1 vers 2 & Le message JSON : ses six champs, l'heure en temps universel, le capteur comme clé Kafka. \\
+Personne 2 vers 3 & Une minute terminée d'une chambre, avec une ligne par capteur. Les règles sont en Python simple, sans Spark : elles se testent seules. \\
+Personne 3 vers 2 & Pour chaque minute, l'état de la chambre et les incidents ouverts, modifiés ou fermés. \\
+Personne 2 vers 4 & Les colonnes et les clés des tables remplies par Spark. \\
+Personne 1 vers 4 & L'heure de début des pannes injectées, pour calculer les délais. \\
+Personne 1 vers 3 & Les vraies mesures nettoyées et le simulateur, utilisés par le banc d'essai. \\
+\bottomrule
+\end{tabularx}
+\caption{Les accords entre les parts.}
+\label{tab:inter}
+\end{table}
+
+L'audit de la première version a servi de point de départ à la deuxième. Le tableau~\ref{tab:defauts} donne la personne qui a corrigé chaque défaut, et le tableau~\ref{tab:docs} l'auteur de chaque partie des documents.
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{@{}Ll@{}}
+\toprule
+Défaut trouvé dans la première version & Corrigé par \\
+\midrule
+Un message daté du futur bloque tout le système & Personne 2 \\
+Simulateur physiquement faux & Personne 1 \\
+Fausses alertes jamais comptées & Personne 3 \\
+Alertes différentes quand on relit les mêmes messages & Personnes 2 et 3 \\
+Aucune durée hors plage, aucune consigne & Personnes 3 et 4 \\
+Un capteur cassé fait sonner toute la chambre, un capteur muet n'est pas signalé & Personne 3 \\
+Vue principale trop lente, vérification limitée à des comptages & Personne 4 \\
+\bottomrule
+\end{tabularx}
+\caption{Les défauts de la première version et leur correction.}
+\label{tab:defauts}
+\end{table}
+
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{@{}lLL@{}}
+\toprule
+ & Document explicatif (PDF) & Vidéo (chapitres) \\
+\midrule
+Personne 1 & III (le simulateur), IV (la vraie chambre froide) & 1, 3 et 8 \\
+Personne 2 & II (notions de base), III (Kafka et Spark) & 4, 5 et 6 \\
+Personne 3 & IV (les règles), VI (les résultats) & 7, 9, 12 (résultats) et 13 \\
+Personne 4 & I (l'écran), V (les pannes), VII (le lancer) & 2, 10, 11, 12 (preuve) et 14 \\
+\bottomrule
+\end{tabularx}
+\caption{Les parties des documents. Le \code{README} et l'audit sont communs aux quatre.}
+\label{tab:docs}
+\end{table}
+
+\end{document}

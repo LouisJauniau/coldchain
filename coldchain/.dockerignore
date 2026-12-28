@@ -1,0 +1,12 @@
+.env
+.venv
+data
+tools
+tests
+infra
+scripts
+**/__pycache__
+.git
+evaluation
+docs
+recherche

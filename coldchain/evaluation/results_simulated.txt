@@ -1,0 +1,51 @@
+SIMULATED ROOMS: 150 quiet room-days, 280 faults
+
+false alarms per room and per day (a door alarm while someone really holds the door open is listed, not counted)
+  monitor (this project)            0.340   {'DOOR_OPEN, really open': 278, 'COOLING_FAILURE': 1, 'TEMP_HIGH': 2, 'DOOR_OPEN': 48}
+  limit crossed                     0.240
+  limit crossed 30 min              0.007
+  old version (trend of 6 min)      2.413
+  CUSUM                             1.340
+
+delay of detection (median / 90 %, caught)
+  cooling
+     monitor (this project)             57 / 169 min, 39/40
+     limit crossed                     130 / 228 min, 32/40
+     limit crossed 30 min              175 / 266 min, 32/40
+     old version (trend of 6 min)       98 / 238 min, 36/40
+     CUSUM                              53 / 148 min, 40/40
+        monitor, Freezer A        53 /  67 min, 8/8      limit crossed:  114 / 150 min, 8/8
+        monitor, Freezer B        55 /  75 min, 8/8      limit crossed:   68 / 127 min, 8/8
+        monitor, Dairy            52 /  70 min, 8/8      limit crossed:  138 / 176 min, 8/8
+        monitor, Fresh produce    73 / 153 min, 8/8      limit crossed:  224 / 268 min, 8/8
+        monitor, Vaccines        198 / 269 min, 7/8      limit crossed: never, 0/8
+  cooling_slow
+     monitor (this project)            146 / 225 min, 38/40
+     limit crossed                     235 / 269 min, 30/40
+     limit crossed 30 min              257 / 292 min, 28/40
+     old version (trend of 6 min)      196 / 313 min, 34/40
+     CUSUM                             130 / 251 min, 40/40
+        monitor, Freezer A       140 / 155 min, 8/8      limit crossed:  165 / 247 min, 8/8
+        monitor, Freezer B       161 / 186 min, 8/8      limit crossed:  237 / 256 min, 8/8
+        monitor, Dairy           136 / 180 min, 8/8      limit crossed:  206 / 245 min, 8/8
+        monitor, Fresh produce   137 / 175 min, 8/8      limit crossed:  278 / 327 min, 6/8
+        monitor, Vaccines        249 / 302 min, 6/8      limit crossed: never, 0/8
+  door
+     monitor (this project)              4 /   5 min, 38/40
+     limit crossed                      10 /  19 min, 40/40
+     limit crossed 30 min             never, 0/40
+     old version (trend of 6 min)        3 /   5 min, 40/40
+     CUSUM                              20 /  24 min, 40/40
+        monitor, Freezer A         4 /   5 min, 8/8      limit crossed:    6 /   6 min, 8/8
+        monitor, Freezer B         4 /   4 min, 8/8      limit crossed:    6 /   7 min, 8/8
+        monitor, Dairy             3 /   4 min, 7/8      limit crossed:   10 /  11 min, 8/8
+        monitor, Fresh produce     4 /   5 min, 8/8      limit crossed:   18 /  19 min, 8/8
+        monitor, Vaccines          3 /   3 min, 7/8      limit crossed:   18 /  22 min, 8/8
+  faulty sensors (monitor; the simple methods do not look at sensors)
+     broken     14 /  14 min, 40/40   other incidents raised: 21 ['DOOR_OPEN']   (limit on the plain mean: 40 false room alarms)
+     drift      77 /  78 min, 40/40   other incidents raised: 20 ['COOLING_FAILURE', 'DOOR_OPEN']   (limit on the plain mean: 15 false room alarms)
+     stuck      19 /  19 min, 40/40   other incidents raised: 30 ['DOOR_OPEN', 'SENSOR_OFF']   (limit on the plain mean: 0 false room alarms)
+     silent      4 /   4 min, 40/40   other incidents raised: 24 ['DOOR_OPEN']   (limit on the plain mean: 1 false room alarms)
+     during 'cooling', incidents of another kind: {'DOOR_OPEN': 34}
+     during 'cooling_slow', incidents of another kind: {'DOOR_OPEN': 35}
+     during 'door', incidents of another kind: {}

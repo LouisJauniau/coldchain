@@ -1,0 +1,37 @@
+[scenario] +  0 min cooling_failure  R4  -> ok
+[scenario] +  0 min sensor_silent    R4-S01  -> ok
+[scenario] + 10 min door_open        R3  -> ok
+[scenario] + 10 min sensor_broken    R1-S02  -> ok
+[scenario] + 20 min duplicates       R2-S01  -> ok
+[scenario] + 20 min network_delay    R5  -> ok
+[scenario] + 30 min late_event       R1-S03  -> ok
+[scenario] + 30 min poison           R5-S01  -> ok
+[scenario] + 40 min clock_ahead      R2-S03  -> ok
+[scenario] + 60 min door_open        R2  -> ok
+[scenario] + 60 min sensor_drift     R3-S02  -> ok
+[scenario] + 60 min sensor_stuck     R5-S04  -> ok
+[scenario] all injected, waiting for the slow ones
+
+=== injected problems and their detection (minutes of simulated time) ===
+kind             room_id  sensor_id  began        incident         delay_min
+---------------  -------  ---------  -----------  ---------------  ---------
+cooling_failure  R4                  12-26 21:24  COOLING_FAILURE  63.2     
+sensor_silent    R4       R4-S01     12-26 21:24  SENSOR_SILENT    5.2      
+door_open        R3                  12-26 21:34  DOOR_OPEN        5.1      
+sensor_broken    R1       R1-S02     12-26 21:34  SENSOR_OFF       14.1     
+clock_ahead      R2       R2-S03     12-26 22:04  SENSOR_SILENT    5.2      
+door_open        R2                  12-26 22:24  DOOR_OPEN        5.1      
+sensor_drift     R3       R3-S02     12-26 22:24  SENSOR_OFF       78.1     
+sensor_stuck     R5       R5-S04     12-26 22:24  SENSOR_STUCK     20.1     
+(8 rows)
+
+=== transport problems absorbed ===
+duplicates_dropped  late_rows_dropped  dead_letters  runs_of_the_job
+------------------  -----------------  ------------  ---------------
+5570                0                  723           2              
+(1 rows)
+
+=== results against Kafka ===
+read 541586 messages of sensor.readings: 535291 valid readings, 5572 duplicates, 723 invalid
+sensor-minutes until 2026-12-27 04:07 UTC: 44482 equal (count and average), 0 short by late readings, 0 different
+incidents: 27 stored, 27 recomputed from Kafka, 27 identical, 0 different

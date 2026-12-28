@@ -1,0 +1,4 @@
+pytest==9.2.0         # tests
+scikit-learn           # evaluation: door model
+scipy                  # evaluation: calibration of the physics
+matplotlib             # evaluation: figures

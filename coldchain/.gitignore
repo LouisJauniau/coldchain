@@ -1,0 +1,12 @@
+# everything created at run time
+data/
+tools/
+.venv/
+__pycache__/
+*.pyc
+*.log
+.env
+spark-warehouse/
+metastore_db/
+derby.log
+.pytest_cache/

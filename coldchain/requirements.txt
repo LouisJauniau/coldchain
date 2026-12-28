@@ -1,0 +1,7 @@
+# Python 3.13, Java 17 or 21
+pyspark==4.3.0            # Spark Structured Streaming (Kafka connector and JDBC driver are fetched by Spark)
+pandas==2.3.3             # these three are required by transformWithState in Python (pandas 3: not yet supported by Spark)
+pyarrow==27.0.0
+protobuf==7.37.1
+confluent-kafka==2.16.1   # producer of the simulator, admin client, verification
+psycopg[binary]==3.3.10   # database client of the sinks and the tools

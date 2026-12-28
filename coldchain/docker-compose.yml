@@ -1,0 +1,156 @@
+# The whole pipeline in containers, for a machine with Docker (Linux, macOS, Windows with WSL2):
+#
+#   docker compose up -d --build            Kafka, PostgreSQL, Grafana, the generator and the Spark job
+#   docker compose run --rm tools python -m coldchain.inject door_open --room R3 --minutes 4
+#   docker compose run --rm tools python -m coldchain.verify
+#   docker compose kill pipeline && docker compose start pipeline      crash and restart from the checkpoint
+#   docker compose down                      stop (volumes keep the data; add -v to delete it)
+#
+# Same ports on the host as the native scripts: Kafka 9092, PostgreSQL 5433, Grafana 3000, generator API 8765,
+# Spark UI 4040. The passwords come from .env (scripts\install.ps1 writes one; or copy .env.example).
+name: coldchain
+
+x-app-env: &app-env
+  KAFKA_BOOTSTRAP: kafka:29092
+  PG_HOST: postgres
+  PG_PORT: "5432"
+  PG_DB: coldchain
+  PG_USER: coldchain
+  PG_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}
+  CHECKPOINTS: /data/checkpoints
+  LAKE: /data/lake
+  CONTROL_HOST: generator
+  CONTROL_BIND: 0.0.0.0
+
+services:
+  kafka:
+    image: apache/kafka:4.3.2
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # INTERNAL for the containers, EXTERNAL (localhost:9092) for the tools run on the host
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports: ["127.0.0.1:9092:9092"]
+    volumes: [kafka-data:/var/lib/kafka/data]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  postgres:
+    image: timescale/timescaledb:2.32.3-pg18
+    environment:
+      POSTGRES_DB: coldchain
+      POSTGRES_USER: coldchain
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: [ts-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coldchain -d coldchain"]
+      interval: 5s
+      retries: 30
+
+  setup:
+    # creates the topics, applies sql/schema.sql and seeds the rooms table, then exits
+    image: coldchain-app
+    build: .
+    command: ["python", "-m", "coldchain.setup"]
+    environment: *app-env
+    depends_on:
+      kafka: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+
+  generator:
+    image: coldchain-app
+    build: .
+    command: ["python", "-m", "coldchain.generator"]
+    environment: *app-env
+    ports: ["127.0.0.1:8765:8765"]
+    depends_on:
+      setup: {condition: service_completed_successfully}
+    restart: unless-stopped
+
+  pipeline:
+    image: coldchain-app
+    build: .
+    command: ["python", "-m", "coldchain.pipeline"]
+    environment: *app-env
+    ports: ["127.0.0.1:4040:4040"]
+    volumes:
+      - spark-data:/data                 # checkpoints and Parquet lake survive a restart of the container
+      - ivy-cache:/root/.ivy2.5.2        # the Kafka connector and the JDBC driver, downloaded once
+    depends_on:
+      setup: {condition: service_completed_successfully}
+    restart: "no"                        # a crash stays visible; restart it by hand to see the checkpoint at work
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_DB: coldchain
+      PG_USER: coldchain
+      PG_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}
+      COLDCHAIN_DASHBOARDS: /var/lib/grafana/dashboards
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  kafka-ui:
+    # web view of the topics, partitions, messages (with their headers) and consumer groups, read-only
+    image: kafbat/kafka-ui:v1.5.1
+    environment:
+      KAFKA_CLUSTERS_0_NAME: coldchain
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      KAFKA_CLUSTERS_0_READONLY: "true"
+      DYNAMIC_CONFIG_ENABLED: "false"
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      kafka: {condition: service_healthy}
+
+  tools:
+    # one-off commands: inject, verify, sql (docker compose run --rm tools python -m coldchain.verify)
+    image: coldchain-app
+    build: .
+    profiles: [tools]
+    environment: *app-env
+    command: ["python", "-m", "coldchain.inject", "status"]
+
+  tests:
+    # docker compose run --rm tests        the whole test suite, Spark included (no Kafka nor database needed)
+    image: coldchain-app
+    build: .
+    profiles: [tools]
+    environment: *app-env
+    volumes: ["./tests:/app/tests:ro"]
+    command: ["sh", "-c", "pip install -q --root-user-action=ignore pytest==9.2.0 && python -m pytest -q -p no:cacheprovider tests"]
+
+volumes:
+  kafka-data:
+  ts-data:
+  spark-data:
+  ivy-cache:
+  grafana-data:
