@@ -1,0 +1,352 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\frenchsetup{SmallCapsFigTabCaptions=false}
+\usepackage{newtxtext,newtxmath}
+\renewcommand{\ttdefault}{lmtt}
+\usepackage{textcomp}
+\usepackage{microtype}
+\usepackage[left=2.1cm,right=2.1cm,top=2cm,bottom=2cm]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{graphicx,float,booktabs,tabularx,array,caption,titlesec,enumitem,listings,needspace}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{images/}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\captionsetup{font=small,labelformat=empty,skip=4pt}
+\titleformat{\section}{\normalfont\Large\bfseries}{\thesection.}{.5em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries}{}{0em}{}
+\titlespacing*{\section}{0pt}{14pt}{4pt}
+\titlespacing*{\subsection}{0pt}{12pt}{3pt}
+\setlist{nosep,leftmargin=1.6em}
+\setlist[itemize]{label=\textbullet}
+\hypersetup{pdftitle={Faire la démo de A à Z}}
+\definecolor{bleu}{HTML}{257DE0}
+\definecolor{fondcode}{HTML}{F1F5FB}
+\definecolor{lien}{HTML}{1558B0}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\taper}{\textbf{Taper.} }
+\newcommand{\regarder}{\textbf{Regarder.} }
+\newcommand{\dire}{\textbf{Dire.} }
+\newcommand{\lien}[2]{\href{#1}{\textcolor{lien}{\underline{#2}}}}
+\newcommand{\dash}{http://localhost:3000/d/coldchain?kiosk}
+\newcommand{\dairy}{http://localhost:3000/d/coldchain?kiosk&var-room=R3}
+\newcommand{\kafkaui}{http://localhost:8080/ui/clusters/coldchain/all-topics/sensor.readings/messages?limit=100&mode=LATEST&stringFilter=R2-S01}
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,backgroundcolor=\color{fondcode},frame=leftline,framerule=2pt,
+  rulecolor=\color{bleu},xleftmargin=.8em,framexleftmargin=.4em,aboveskip=5pt,belowskip=5pt,showstringspaces=false,upquote=true}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries Faire la démo de A à Z}\\[4pt]
+Quoi ouvrir, quoi taper, où cliquer, quoi dire
+\end{center}
+
+La démo dure 5 minutes. On montre un entrepôt où tout va bien, on ouvre une porte, on envoie des messages en double et en retard, on tue Spark, puis on prouve que rien n'a été perdu. Tout ce qui suit a été joué en vrai le 29 décembre 2026 : les durées et les captures viennent de cette séance.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}p{4.1cm}L@{}}
+\toprule
+\textbf{Moment} & \textbf{Ce que l'on fait} & \textbf{Ce que l'on voit}\\
+\midrule
+10 min avant & tout lancer (partie 2) & cinq chambres vertes\\
+0\,min & présenter l'écran & le tableau des chambres et les compteurs\\
+0\,min\,30 & ouvrir la porte de Dairy & orange vers 1\,min, rouge vers 1\,min\,40\\
+1\,min\,50 & envoyer des doublons & le même message trois fois dans Kafka\\
+2\,min\,20 & envoyer une mesure en retard & un compteur passe de 0 à 1\\
+2\,min\,50 & tuer Spark & l'écran se fige\\
+3\,min\,20 & relancer Spark & l'écran repart après 20 secondes\\
+4\,min & vérifier & \code{0 different} après 13 secondes\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+La dernière page est un aide-mémoire à garder sous les yeux pendant la présentation.
+
+\Needspace{7\baselineskip}\section{Avant le jour J}
+
+\textbf{À faire une seule fois.} Sur ton ordinateur, c'est déjà fait. Sur un autre, il faut :
+\begin{enumerate}
+\item installer Docker Desktop ;
+\item copier le dossier du projet, puis, dans \code{coldchain}, copier le fichier \code{.env.example} sous le nom \code{.env} et y choisir deux mots de passe ;
+\item lancer une fois la partie 2 avec une bonne connexion : Docker télécharge plusieurs gigaoctets.
+\end{enumerate}
+
+\textbf{La veille.} Fais la démo une fois en entier, avec ce guide. Règle aussi l'ordinateur pour qu'il ne se mette pas en veille, et branche-le sur secteur.
+
+\Needspace{7\baselineskip}\section{Dix minutes avant : tout lancer}
+
+\Needspace{7\baselineskip}\subsection{Étape 1. Ouvrir Docker Desktop}
+Touche Windows, tape \code{Docker Desktop}, Entrée. Attends que le bas de la fenêtre affiche \textbf{Engine running} en vert. Tu peux ensuite réduire la fenêtre, mais pas quitter Docker.
+
+\Needspace{7\baselineskip}\subsection{Étape 2. Ouvrir le terminal}
+Touche Windows, tape \code{PowerShell}, Entrée. Agrandis le texte avec Ctrl et la molette de la souris, pour que tout le monde puisse lire. Puis va dans le dossier du projet :
+\begin{lstlisting}
+cd C:\Users\Louis\M2\streaming\Projet\coldchain
+\end{lstlisting}
+Garde cette fenêtre ouverte : toutes les commandes se tapent ici.
+
+\Needspace{7\baselineskip}\subsection{Étape 3. Repartir à neuf}
+\begin{lstlisting}
+docker compose down -v
+\end{lstlisting}
+Cette commande arrête le projet et efface les données simulées de la fois d'avant. Elle ne touche ni au code, ni à tes documents.
+
+\textbf{Pourquoi c'est important.} Après un démarrage à neuf, l'horloge du simulateur va 30 fois plus vite que la vraie : une porte ouverte une demi-heure dure une minute. Au bout de \textbf{50 minutes}, elle rattrape l'heure réelle et passe à la vitesse normale. La même porte prendrait alors une vraie demi-heure.
+
+\Needspace{7\baselineskip}\subsection{Étape 4. Lancer}
+\begin{lstlisting}
+docker compose up -d
+\end{lstlisting}
+La commande rend la main après 10 à 15 secondes. Attends ensuite \textbf{2 minutes} : le système traite 30 heures d'historique pour apprendre ce qui est normal. Il faut Internet, car Spark télécharge ses connecteurs après chaque \code{down -v}.
+
+\Needspace{7\baselineskip}\subsection{Étape 5. Ouvrir trois onglets}
+Dans ton navigateur, ouvre ces trois adresses, dans cet ordre (les liens sont cliquables). Aucun mot de passe n'est demandé.
+
+\begin{enumerate}
+\item \textbf{Le tableau de bord} : \lien{\dash}{localhost:3000/d/coldchain?kiosk}
+\item \textbf{La courbe de Dairy} : \lien{\dairy}{localhost:3000/d/coldchain?kiosk\&var-room=R3}. Descends jusqu'à voir \emph{R3 Dairy\string: temperature} et \emph{R3 Dairy\string: humidity}, puis laisse l'onglet comme ça.
+\item \textbf{Les messages dans Kafka}, déjà filtrés sur le capteur R2-S01 : \lien{\kafkaui}{ouvrir cette page}. À la main : \lien{http://localhost:8080}{localhost:8080}, clic sur \emph{Topics}, sur \emph{sensor.readings}, sur l'onglet \emph{Messages}, puis tape \code{R2-S01} dans la case \emph{Search}.
+\end{enumerate}
+
+La fin d'adresse \code{?kiosk} cache les menus de Grafana, pour gagner de la place. Touche F11 pour le plein écran.
+
+\Needspace{7\baselineskip}\subsection{Étape 6. Vérifier que tout est prêt}
+\begin{lstlisting}
+docker compose run --rm tools
+\end{lstlisting}
+Dans la réponse, cherche ces deux lignes :
+\begin{lstlisting}
+"mode": "lead",
+"speed": 30.0,
+\end{lstlisting}
+Si tu lis \code{"mode"\string: "live"}, les 50 minutes sont passées : reprends à l'étape 3. Dans l'onglet 1, le compteur \emph{Last result written} doit rester sous 10 secondes, et l'heure du flux doit avancer.
+
+
+\Needspace{7\baselineskip}\section{Sur Zoom : préparer l'écran partagé}
+
+Le sujet demande qu'\textbf{une seule personne partage}. C'est donc toi, du début à la fin : tu fais défiler les diapos pour tout le monde, puis tu fais la démo sans jamais couper le partage. Les autres parlent et te disent « diapo suivante ».
+
+\textbf{Préparer trois fenêtres}, avant d'entrer dans la réunion :
+\begin{enumerate}
+\item le navigateur, avec les trois onglets de l'étape 5 et rien d'autre : ferme tes mails et tes onglets personnels. Place-le sur les deux tiers du haut de l'écran ;
+\item PowerShell sur le tiers du bas, déjà dans le bon dossier, avec un texte de 20 points au moins (\code{Ctrl} et molette). Ainsi, tout le monde voit la commande et son effet en même temps ;
+\item PowerPoint, en mode diaporama.
+\end{enumerate}
+Coupe les notifications de Windows, branche le secteur, et mets le PC en câble ou près de la box.
+
+\textbf{Partager.} Dans Zoom : \emph{Partager}, puis \textbf{l'écran entier} (\emph{Écran}), jamais une seule fenêtre, sinon les autres ne verront pas le terminal. Ne coche ni \emph{Partager le son} (il n'y en a pas), ni l'option d'optimisation pour la vidéo : elle rend le texte flou. Demande à quelqu'un : « Vous lisez bien le terminal ? »
+
+\textbf{Passer des diapos à la démo.} À la diapo 11, \code{Alt+Tab} vers le navigateur. À la fin, \code{Alt+Tab} pour revenir au diaporama, qui est resté sur la même diapo.
+
+\textbf{Parler pendant la démo.} Les autres voient ton écran avec une ou deux secondes de retard. Dis ce que tu vas faire \emph{avant} d'appuyer sur Entrée, montre avec la souris, et laisse deux secondes avant de changer d'onglet. Les autres coupent leur micro.
+
+\textbf{Si ta connexion lâche.} Un autre membre partage le PowerPoint et lance la vidéo de la diapo 14.
+
+\Needspace{7\baselineskip}\section{La démo, pas à pas}
+
+\Needspace{7\baselineskip}\subsection{Pour commencer : l'écran normal}
+\regarder Onglet 1, l'image ci-dessous.
+
+
+\dire « Voici cinq chambres froides. Pour chacune, l'écran dit si tout va bien et quoi faire en premier. Vingt capteurs envoient une mesure toutes les cinq secondes. Pour la démo, le temps va trente fois plus vite. »
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{normal.png}
+\caption{1 : l'état de chaque chambre et quoi faire. 2 : les compteurs. 3 : les incidents, le plus récent en haut. 4 : les réglages, à ne pas toucher.}
+\end{figure}
+
+\textbf{Pas de panique} si une autre chambre passe à l'orange quelques secondes, avec \emph{Close the door}. Le simulateur fait aussi entrer et sortir des employés. Tu peux le dire : « là, quelqu'un est entré dans la chambre ». La liste des incidents contient déjà quelques lignes pour la même raison.
+
+\Needspace{7\baselineskip}\subsection{0\,min\,30. Ouvrir une porte}
+\taper
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.inject door_open --room R3
+\end{lstlisting}
+Le terminal répond \code{"ok"\string: true}. Reviens tout de suite à l'onglet 1 et regarde la ligne \textbf{Dairy}.
+
+\regarder Après 20 à 30 secondes, Dairy passe à l'orange :
+\begin{figure}[H]\centering\includegraphics[width=.78\linewidth]{warning.png}\end{figure}
+Environ 1 min 10 après la commande, elle passe au rouge :
+\begin{figure}[H]\centering\includegraphics[width=.78\linewidth]{alerte.png}\end{figure}
+
+\dire En attendant l'orange : « Une demi-heure de porte ouverte va durer une minute. » À l'orange : « Le système a reconnu une porte ouverte à la hausse brutale de l'humidité, alors que la température est encore dans la limite. » Au rouge : « La chambre est au-dessus de 6 degrés depuis plus de 15 minutes, l'avertissement devient une alerte. »
+
+Entre les deux, montre l'\textbf{onglet 2} :
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{courbe.png}
+\caption{1 : la température, en orange pendant un incident ; les pointillés rouges sont les limites, le gris la température habituelle. 2 : l'humidité, qui bondit dès que la porte s'ouvre.}
+\end{figure}
+
+La porte se referme toute seule au bout d'une minute. Dairy reste rouge encore un moment, avec la consigne \emph{Wait\string: too warm, but the temperature is coming down}, puis redevient verte. C'est normal, l'air met du temps à refroidir. Continue sans attendre.
+
+\Needspace{7\baselineskip}\subsection{1\,min\,50. Envoyer des doublons}
+\taper
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.inject duplicates --sensor R2-S01
+\end{lstlisting}
+\regarder Onglet 3, puis clic sur le bouton \textbf{Refresh}. Chaque mesure du capteur R2-S01 apparaît trois fois, avec le même \code{event\_id} :
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{doublons.png}\end{figure}
+
+\dire « Ce capteur n'a pas reçu l'accusé de réception et renvoie chaque mesure trois fois. Kafka garde tout. Spark reconnaît l'identifiant et ne compte la mesure qu'une fois. On le prouvera à la fin. »
+
+\Needspace{7\baselineskip}\subsection{2\,min\,20. Envoyer une mesure en retard}
+\taper
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.inject late_event --sensor R1-S03
+\end{lstlisting}
+\regarder Onglet 1. En une dizaine de secondes, le compteur \emph{Readings dropped as too late} passe de 0 à 1 :
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{retard.png}\end{figure}
+
+\dire « Cette mesure a dix minutes de retard. Notre watermark accepte deux minutes : au-delà, la décision est déjà prise et ne change plus. La mesure est donc écartée, mais elle est comptée. »
+
+\Needspace{7\baselineskip}\subsection{2\,min\,50. Tuer Spark}
+\taper
+\begin{lstlisting}
+docker compose kill pipeline
+\end{lstlisting}
+\regarder Onglet 1. L'heure du flux (\emph{Time of the stream}) ne bouge plus et \emph{Last result written} augmente : 10, 20, 30 secondes.
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{fige.png}\end{figure}
+
+\dire « Spark vient de s'arrêter brutalement, comme lors d'une vraie panne. Les capteurs continuent d'envoyer et Kafka continue d'enregistrer. Rien n'est perdu, rien n'est calculé. » Parle une trentaine de secondes. Tu peux cliquer sur \emph{Refresh} dans l'onglet 3 : de nouveaux messages arrivent toujours.
+
+\Needspace{7\baselineskip}\subsection{3\,min\,20. Relancer Spark}
+\taper
+\begin{lstlisting}
+docker compose start pipeline
+\end{lstlisting}
+\regarder Onglet 1. Rien pendant une vingtaine de secondes, puis l'heure du flux repart et rattrape son retard :
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{repris.png}\end{figure}
+
+\dire « Spark relit son checkpoint, un carnet où il a noté jusqu'où il avait lu. Il reprend exactement là, et traite d'un coup tout ce qui attendait dans Kafka. »
+
+Attends que \emph{Last result written} soit revenu sous 10 secondes avant de passer à la suite.
+
+\Needspace{7\baselineskip}\subsection{4\,min. Prouver que rien n'a été perdu}
+\taper
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.verify
+\end{lstlisting}
+\regarder Le terminal, après 13 secondes environ. Les nombres changent à chaque séance, sauf ceux de la fin :
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+read 469847 messages of sensor.readings: 466163 valid readings, 3684 duplicates, 0 invalid
+sensor-minutes until 2026-12-28 12:46 UTC: 38719 equal (count and average),
+    1 short by late readings, 0 different
+incidents: 16 stored, 16 recomputed from Kafka, 16 identical, 0 different
+\end{lstlisting}
+
+\dire « Cet outil relit tout Kafka sans passer par Spark, refait chaque moyenne et compare avec la base. Malgré les doublons et l'arrêt brutal : zéro différence. Le "1 short by late readings", c'est notre mesure en retard, écartée exprès. Et les 16 incidents retrouvés sont identiques. »
+
+C'est la fin de la démo : retourne aux diapos.
+
+\textbf{Deux détails.} L'outil affiche l'heure UTC, soit une heure de moins qu'à l'écran en hiver. Et il vérifie que rien n'est perdu ni compté deux fois, pas que les règles d'alerte sont bonnes : ne promets pas plus.
+
+\Needspace{7\baselineskip}\section{En plus, si on te le demande}
+
+\Needspace{7\baselineskip}\subsection{Une panne de froid}
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.inject cooling_failure --room R2
+\end{lstlisting}
+Après 2 minutes environ, Freezer B passe à l'orange avec \emph{Send a technician}, avant d'atteindre sa limite de $-20$ degrés (parfois il faut jusqu'à 4 minutes).
+\begin{figure}[H]\centering\includegraphics[width=.78\linewidth]{froid_table.png}\end{figure}
+
+\textbf{Prends R2, pas R4 ni R5.} Dans les autres chambres, la panne est souvent annoncée d'abord comme une porte ouverte, car sans froid l'air devient humide aussi. Sur 40 essais simulés par chambre, c'est arrivé 1 fois pour R2, 15 fois pour R3 et pour R4, et 35 fois pour R5.
+
+\textbf{Attention à Dairy.} À partir de 4 minutes après l'ouverture de sa porte, et parfois 10 minutes après, elle peut repasser à l'orange avec \emph{Send a technician}. On le voit sur l'image. C'est une fausse alerte connue, qui arrive au moins une fois sur trois : la chambre met des heures simulées à refroidir, et il suffit alors qu'un employé entre un instant pour que le système croie à une panne. Si on te pose la question, dis-le simplement, c'est une limite du projet.
+
+\Needspace{7\baselineskip}\subsection{Un message illisible}
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.inject poison
+\end{lstlisting}
+Dans l'onglet 1, \emph{Dead letters} passe de 0 à 1. Pour voir le message refusé : \lien{http://localhost:8080/ui/clusters/coldchain/all-topics/sensor.readings.dlq/messages}{ouvrir le topic des rejets}, clic sur le \textbf{+} à gauche de la ligne, puis sur \textbf{Headers}. La raison et la position d'origine sont notées :
+\begin{figure}[H]\centering\includegraphics[width=.9\linewidth]{dlq.png}\end{figure}
+
+\Needspace{7\baselineskip}\subsection{Les calculs de Spark}
+\lien{http://localhost:4040/StreamingQuery/}{localhost:4040/StreamingQuery/} montre les cinq requêtes, toutes à \code{RUNNING}. Cette page disparaît pendant que Spark est arrêté.
+
+\Needspace{7\baselineskip}\subsection{Montrer où les pannes ont été provoquées}
+Onglet 1, clic sur l'interrupteur \emph{Injected problems}, en haut : des bandes violettes marquent les pannes sur les courbes.
+
+\Needspace{7\baselineskip}\section{Tout arrêter}
+\begin{lstlisting}
+docker compose down
+\end{lstlisting}
+Puis clic droit sur la baleine Docker, près de l'horloge de Windows, et \emph{Quit Docker Desktop}.
+
+\Needspace{7\baselineskip}\section{Si ça coince}
+
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6.1cm}L@{}}
+\toprule
+\textbf{Ce que tu vois} & \textbf{Ce qu'il faut faire}\\
+\midrule
+\code{failed to connect to the docker API} & Docker Desktop n'est pas lancé. Ouvre-le, attends \emph{Engine running}, recommence.\\\addlinespace
+\code{no configuration file provided} & Tu n'es pas dans le bon dossier. Refais le \code{cd} de l'étape 2.\\\addlinespace
+\code{simulator not reachable} & Le simulateur n'est pas prêt. Attends 20 secondes et recommence.\\\addlinespace
+\code{port is already allocated} & Un autre programme occupe la place. Ferme les autres projets Docker (onglet \emph{Containers} de Docker Desktop, bouton carré), puis relance \code{docker compose up -d}.\\\addlinespace
+Le tableau de bord est vide & C'est normal pendant la première minute et demie. Ensuite, recharge la page avec F5.\\\addlinespace
+Dairy ne passe pas à l'orange après 1 minute & Vérifie la vitesse (étape 6). Si elle est de 30, relance la commande de la porte.\\\addlinespace
+L'écran reste figé après le redémarrage & Attends 40 secondes. Sinon, tape \code{docker compose up -d}.\\\addlinespace
+\code{verify} annonce des différences & Relance-la une fois. Si ça continue, montre le résultat enregistré sur la diapo 12.\\\addlinespace
+Rien ne marche & Passe à la \textbf{diapo 14} : en mode diaporama, tape \code{14} puis Entrée, et clique sur la vidéo. Elle est muette : commente-la comme la vraie démo.\\
+\bottomrule
+\end{tabularx}}
+
+\clearpage
+\section*{Aide-mémoire}
+
+\textbf{10 minutes avant} (Docker Desktop ouvert, PowerShell ouvert)
+\begin{lstlisting}
+cd C:\Users\Louis\M2\streaming\Projet\coldchain
+docker compose down -v
+docker compose up -d
+\end{lstlisting}
+Attendre 2 minutes. Ouvrir \lien{\dash}{l'onglet 1, tableau de bord}, \lien{\dairy}{l'onglet 2, Dairy} et \lien{\kafkaui}{l'onglet 3, Kafka}. Vérifier que la vitesse (\code{speed}) est de 30 :
+\begin{lstlisting}
+docker compose run --rm tools
+\end{lstlisting}
+Commencer la démo moins de 40 minutes après le lancement. \textbf{Zoom} : partager l'écran entier, sans son, navigateur en haut et terminal en bas. \code{Alt+Tab} pour passer des diapos à la démo.
+
+\medskip\hrule\medskip
+
+\textbf{0\,min\,30. Porte ouverte} : onglet 1, Dairy orange vers 30 s, rouge vers 1 min 10. Montrer l'onglet 2.
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.inject door_open --room R3
+\end{lstlisting}
+
+\textbf{1\,min\,50. Doublons} : onglet 3, clic sur Refresh, trois fois le même \code{event\_id}.
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.inject duplicates --sensor R2-S01
+\end{lstlisting}
+
+\textbf{2\,min\,20. Retard de 10 minutes} : onglet 1, \emph{Readings dropped} passe à 1.
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.inject late_event --sensor R1-S03
+\end{lstlisting}
+
+\textbf{2\,min\,50. Arrêt brutal de Spark} : l'écran se fige. Parler 30 secondes.
+\begin{lstlisting}
+docker compose kill pipeline
+\end{lstlisting}
+
+\textbf{3\,min\,20. Redémarrage} : l'écran repart après 20 secondes.
+\begin{lstlisting}
+docker compose start pipeline
+\end{lstlisting}
+
+\textbf{4\,min. Vérification} : « 0 different ».
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.verify
+\end{lstlisting}
+
+\medskip\hrule\medskip
+
+\textbf{En plus} : panne de froid, 2 minutes à attendre.
+\begin{lstlisting}
+docker compose run --rm tools python -m coldchain.inject cooling_failure --room R2
+\end{lstlisting}
+
+\textbf{Plan B} : diapo 14 (taper 14, Entrée, clic sur la vidéo). \hfill \textbf{À la fin} : \code{docker compose down}
+\end{document}

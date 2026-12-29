@@ -1,0 +1,11 @@
+[
+ ["Pourquoi simuler les capteurs ?", "Pour provoquer une panne à la demande et connaître son heure exacte. Les vraies mesures ne contiennent aucune panne de froid."],
+ ["Pourquoi Spark et pas Flink ?", "Flink est plus rapide, mais une panne se voit en minutes, pas en millisecondes. Spark est l'outil du cours, avec les fenêtres, le watermark et les checkpoints déjà intégrés."],
+ ["Pourquoi TimescaleDB ?", "On peut remplacer une ligne grâce à sa clé, faire des jointures avec la table des chambres, et 90 jours de données passent de 415 à 68 Mo."],
+ ["Livraison « exactement une fois » ?", "Un message est lu au moins une fois, mais son effet n'est compté qu'une fois. Exception : un message refusé peut apparaître deux fois dans le topic des rejets après un arrêt."],
+ ["Et avec plus de capteurs ?", "La clé Kafka est le capteur. On peut donc ajouter des partitions et des machines Spark. En rattrapage, un ordinateur seul a déjà traité 16 700 mesures par seconde."],
+ ["Et si la machine meurt ?", "Le système survit à l'arrêt d'un programme, pas à la perte de l'ordinateur. Il faudrait plusieurs serveurs Kafka et un stockage partagé pour les checkpoints."],
+ ["Pourquoi pas un réseau de neurones ?", "Nous avons 56 vraies ouvertures de porte, c'est trop peu pour l'entraîner honnêtement."],
+ ["La vérification est-elle vraiment indépendante ?", "Elle se passe de Spark, mais elle utilise les mêmes règles de détection. Elle montre que rien n'est perdu ou compté deux fois."],
+ ["Pourquoi 36 sur 42, et pas toutes ?", "C'est le résultat du petit modèle seul, sur des jours qu'il n'a pas appris. Avec le système complet, 33 des 42 ouvertures déclenchent une nouvelle alerte, et une autre tombe pendant une alerte déjà en cours."]
+]
